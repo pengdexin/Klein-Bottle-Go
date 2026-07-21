@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>克莱因瓶拓扑围棋</title>
+    <style>
+        :root {
+            --bg: #12100e;
+            --fg: #e4e0db;
+            --accent: #c8a020;
+            --card: #1a1814;
+            --border: #2e2c26;
+        }
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Noto Sans SC', sans-serif;
+            background: var(--bg);
+            color: var(--fg);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .header {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            height: 46px;
+            background: linear-gradient(180deg, rgba(26,24,20,0.99) 0%, rgba(18,16,14,0.96) 100%);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            padding: 0 10px;
+            gap: 6px;
+            z-index: 100;
+        }
+        
+        .header select, .header button {
+            background: var(--card);
+            border: 1px solid var(--border);
+            color: var(--fg);
+            padding: 4px 8px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 11px;
+            transition: border-color 0.1s;
+        }
+        
+        .header select:hover, .header button:hover { border-color: var(--accent); }
+        .header button:active { transform: scale(0.97); }
+        
+        .status {
+            margin-left: auto;
+            font-size: 12px;
+            color: var(--accent);
+            font-weight: 500;
+        }
+        
+        .main {
+            flex: 1;
+            display: flex;
+            padding: 56px 10px 10px;
+            gap: 10px;
+            min-height: 100vh;
+        }
+        
+        .board-container {
+            flex: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 300px;
+            max-width: calc(100vw - 180px);
+        }
+        
+        #gameCanvas {
+            border-radius: 3px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+            cursor: pointer;
+            display: block;
+        }
+        
+        .record-panel {
+            width: 160px;
+            min-width: 140px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            display: flex;
+            flex-direction: column;
+            max-height: calc(100vh - 66px);
+        }
+        
+        .record-header {
+            padding: 8px 10px;
+            border-bottom: 1px solid var(--border);
+            font-weight: 600;
+            font-size: 11px;
+            color: var(--accent);
+        }
+        
+        .record-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 3px;
+        }
+        
+        .record-item {
+            display: flex;
+            align-items: center;
+            padding: 2px 5px;
+            border-radius: 2px;
+            margin-bottom: 1px;
+            background: rgba(255,255,255,0.01);
+            font-size: 10px;
+        }
+        
+        .record-num { color: #555; width: 16px; font-size: 9px; flex-shrink: 0; }
+        
+        .stone-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 4px;
+            flex-shrink: 0;
+        }
+        
+        .stone-black { background: radial-gradient(circle at 30% 30%, #505050, #101010 60%); }
+        .stone-white { background: radial-gradient(circle at 30% 30%, #fff, #bbb 60%); }
+        
+        .record-text { color: var(--fg); flex: 1; }
+        .record-capture { color: var(--accent); font-size: 9px; margin-left: 2px; }
+        
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.7);
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+        }
+        
+        .modal-overlay.active { display: flex; }
+        
+        .modal-box {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            padding: 16px 20px;
+            max-width: 260px;
+            width: 85%;
+            text-align: center;
+        }
+        
+        .modal-title { font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--accent); }
+        .modal-body { margin-bottom: 12px; line-height: 1.5; white-space: pre-line; font-size: 11px; }
+        .modal-btn {
+            background: var(--accent);
+            color: #12100e;
+            border: none;
+            padding: 5px 16px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 11px;
+        }
+        
+        @media (max-width: 600px) {
+            .main { flex-direction: column; padding: 52px 6px 6px; }
+            .board-container { min-height: 220px; max-width: 100%; }
+            .record-panel { width: 100%; max-height: 100px; }
+            .header { height: auto; padding: 4px 6px; flex-wrap: wrap; gap: 3px; }
+            .header select, .header button { padding: 3px 5px; font-size: 10px; }
+            .status { width: 100%; text-align: center; margin-top: 2px; order: 99; }
+        }
+        
+        .record-list::-webkit-scrollbar { width: 2px; }
+        .record-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 1px; }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <select id="modeSelect">
+            <option value="absolute">绝对坐标</option>
+            <option value="relative">相对坐标</option>
+        </select>
+        <button id="btnUndo">悔棋</button>
+        <button id="btnReset">重置</button>
+        <button id="btnPass">虚着</button>
+        <span class="status" id="statusText">黑棋先行</span>
+    </header>
+    
+    <main class="main">
+        <div class="board-container" id="boardContainer">
+            <canvas id="gameCanvas"></canvas>
+        </div>
+        <aside class="record-panel">
+            <div class="record-header">棋谱</div>
+            <div class="record-list" id="recordList"></div>
+        </aside>
+    </main>
+    
+    <div class="modal-overlay" id="modalOverlay">
+        <div class="modal-box">
+            <div class="modal-title" id="modalTitle"></div>
+            <div class="modal-body" id="modalBody"></div>
+            <button class="modal-btn" id="modalBtn">确定</button>
+        </div>
+    </div>
+
+<script>
+// =====================================================
+// 常量
+// =====================================================
+const BOARD_SIZE = 19;
+const EMPTY = 0, BLACK = 1, WHITE = 2;
+
+// =====================================================
+// 全局状态
+// =====================================================
+let canvasSize = 420;
+let cellSize = 22;
+let canvas = null;
+let ctx = null;
+
+let board = [];
+let currentPlayer = BLACK;
+let moveHistory = [];
+let boardHashSet = new Set();
+let passCount = 0;
+let lastBlackMove = null;
+let lastWhiteMove = null;
+let coordMode = 'absolute';
+let gameEnded = false;
+
+let animStone = null;
+let animProgress = 0;
+const ANIM_FRAMES = 8;
+
+let statusText, recordList, modalOverlay, modalTitle, modalBody, modalBtn, modeSelect;
+
+// =====================================================
+// 克莱因瓶拓扑核心
+// =====================================================
+
+function kleinNormalize(x, y) {
+    x = ((x % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE;
+    while (y < 0 || y >= BOARD_SIZE) {
+        if (y < 0) { y += BOARD_SIZE; x = BOARD_SIZE - 1 - x; }
+        else { y -= BOARD_SIZE; x = BOARD_SIZE - 1 - x; }
+    }
+    return { x: ((x % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE, y };
+}
+
+function getNeighbors(x, y) {
+    return [
+        kleinNormalize(x, y - 1),
+        kleinNormalize(x, y + 1),
+        kleinNormalize(x - 1, y),
+        kleinNormalize(x + 1, y)
+    ];
+}
+
+function getGroupAndLiberties(b, sx, sy) {
+    const color = b[sy][sx];
+    if (color === EMPTY) return { stones: [], liberties: 0 };
+    const visited = new Set();
+    const stones = [];
+    const liberties = new Set();
+    const queue = [{ x: sx, y: sy }];
+    
+    while (queue.length > 0) {
+        const cur = queue.shift();
+        const key = cur.x + ',' + cur.y;
+        if (visited.has(key)) continue;
+        visited.add(key);
+        stones.push(cur);
+        
+        for (const nb of getNeighbors(cur.x, cur.y)) {
+            const nbKey = nb.x + ',' + nb.y;
+            const nbColor = b[nb.y][nb.x];
+            if (nbColor === EMPTY) liberties.add(nbKey);
+            else if (nbColor === color && !visited.has(nbKey)) queue.push(nb);
+        }
+    }
+    return { stones, liberties: liberties.size };
+}
+
+function processCaptures(b, x, y, player) {
+    const opp = player === BLACK ? WHITE : BLACK;
+    let captured = 0;
+    const checked = new Set();
+    
+    for (const nb of getNeighbors(x, y)) {
+        const key = nb.x + ',' + nb.y;
+        if (checked.has(key)) continue;
+        checked.add(key);
+        if (b[nb.y][nb.x] === opp) {
+            const grp = getGroupAndLiberties(b, nb.x, nb.y);
+            if (grp.liberties === 0) {
+                for (const s of grp.stones) b[s.y][s.x] = EMPTY;
+                captured += grp.stones.length;
+            }
+        }
+    }
+    return captured;
+}
+
+function boardHash(b) {
+    let h = '';
+    for (let y = 0; y < BOARD_SIZE; y++) for (let x = 0; x < BOARD_SIZE; x++) h += b[y][x];
+    return h;
+}
+
+function cloneBoard(b) { return b.map(r => r.slice()); }
+
+function isSuicide(b, x, y, color) {
+    b[y][x] = color;
+    const opp = color === BLACK ? WHITE : BLACK;
+    for (const nb of getNeighbors(x, y)) {
+        if (b[nb.y][nb.x] === opp) {
+            const grp = getGroupAndLiberties(b, nb.x, nb.y);
+            if (grp.liberties === 0) { b[y][x] = EMPTY; return false; }
+        }
+    }
+    const myGrp = getGroupAndLiberties(b, x, y);
+    b[y][x] = EMPTY;
+    return myGrp.liberties === 0;
+}
+
+function computeScore(b) {
+    const visited = new Set();
+    let blackScore = 0, whiteScore = 0;
+    
+    for (let y = 0; y < BOARD_SIZE; y++) {
+        for (let x = 0; x < BOARD_SIZE; x++) {
+            const cell = b[y][x];
+            if (cell === BLACK) blackScore++;
+            else if (cell === WHITE) whiteScore++;
+            else if (!visited.has(x + ',' + y)) {
+                const region = [];
+                const queue = [{ x, y }];
+                let touchB = false, touchW = false;
+                
+                while (queue.length > 0) {
+                    const cur = queue.shift();
+                    const key = cur.x + ',' + cur.y;
+                    if (visited.has(key)) continue;
+                    visited.add(key);
+                    if (b[cur.y][cur.x] === EMPTY) {
+                        region.push(cur);
+                        for (const nb of getNeighbors(cur.x, cur.y)) {
+                            const nbKey = nb.x + ',' + nb.y;
+                            if (!visited.has(nbKey)) {
+                                const nbCell = b[nb.y][nb.x];
+                                if (nbCell === EMPTY) queue.push(nb);
+                                else if (nbCell === BLACK) touchB = true;
+                                else if (nbCell === WHITE) touchW = true;
+                            }
+                        }
+                    }
+                }
+                if (touchB && !touchW) blackScore += region.length;
+                else if (touchW && !touchB) whiteScore += region.length;
+            }
+        }
+    }
+    return { black: blackScore, white: whiteScore };
+}
+
+// =====================================================
+// 视图中心
+// =====================================================
+
+function getViewCenter() {
+    if (coordMode === 'absolute') return { x: 9, y: 9 };
+    const last = currentPlayer === BLACK ? lastBlackMove : lastWhiteMove;
+    return last ? { x: last.x, y: last.y } : { x: 9, y: 9 };
+}
+
+// =====================================================
+// 渲染（核心修改：克莱因瓶全映射）
+// =====================================================
+
+function drawBoard() {
+    if (!ctx || canvasSize <= 0) return;
+    
+    // 背景
+    const grad = ctx.createRadialGradient(canvasSize/2, canvasSize/2, 0, canvasSize/2, canvasSize/2, canvasSize*0.7);
+    grad.addColorStop(0, '#d4a642');
+    grad.addColorStop(1, '#ba9038');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvasSize, canvasSize);
+    
+    // 网格：相对模式下绘制完整19x19，无边框
+    ctx.strokeStyle = '#605530';
+    ctx.lineWidth = 1;
+    
+    const margin = cellSize;
+    const gridSize = canvasSize - 2 * margin;
+    const step = gridSize / (BOARD_SIZE - 1);
+    
+    // 绘制19x19网格（无外框）
+    for (let i = 0; i < BOARD_SIZE; i++) {
+        const pos = margin + i * step;
+        // 横线
+        ctx.beginPath();
+        ctx.moveTo(margin, pos);
+        ctx.lineTo(canvasSize - margin, pos);
+        ctx.stroke();
+        // 竖线
+        ctx.beginPath();
+        ctx.moveTo(pos, margin);
+        ctx.lineTo(pos, canvasSize - margin);
+        ctx.stroke();
+    }
+    
+    // 相对模式：中心参照圈
+    if (coordMode === 'relative') {
+        ctx.save();
+        ctx.strokeStyle = '#c02828';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(canvasSize / 2, canvasSize / 2, step * 0.45, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+    }
+}
+
+/**
+ * 相对坐标模式的棋子映射：
+ * 屏幕上每个位置对应一个相对偏移，
+ * 相对偏移 + 中心 = 原始绝对坐标，
+ * 归一化后查询棋盘状态。
+ */
+function drawStones() {
+    if (!ctx) return;
+    
+    const margin = cellSize;
+    const gridSize = canvasSize - 2 * margin;
+    const step = gridSize / (BOARD_SIZE - 1);
+    const center = getViewCenter();
+    
+    // 遍历屏幕上19x19的交叉点
+    for (let sy = 0; sy < BOARD_SIZE; sy++) {
+        for (let sx = 0; sx < BOARD_SIZE; sx++) {
+            // 屏幕坐标
+            const screenX = margin + sx * step;
+            const screenY = margin + sy * step;
+            
+            // 相对偏移：屏幕中心(9,9)对应偏移(0,0)
+            const dx = sx - 9;
+            const dy = sy - 9;
+            
+            // 绝对坐标候选
+            let ax = center.x + dx;
+            let ay = center.y + dy;
+            
+            // 克莱因瓶归一化
+            const norm = kleinNormalize(ax, ay);
+            
+            // 查询该位置的棋子
+            const stone = board[norm.y][norm.x];
+            if (stone === EMPTY) continue;
+            
+            // 检查是否是动画中的棋子
+            if (animStone && animStone.x === norm.x && animStone.y === norm.y) continue;
+            
+            drawStoneAt(screenX, screenY, stone, step, 1, norm.x, norm.y);
+        }
+    }
+    
+    // 绘制动画棋子
+    if (animStone) {
+        const t = Math.min(animProgress / ANIM_FRAMES, 1);
+        const ease = 1 - Math.pow(1 - t, 3);
+        
+        // 找到动画棋子的屏幕位置
+        const center = getViewCenter();
+        const dx = animStone.x - center.x;
+        const dy = animStone.y - center.y;
+        
+        // 克莱因瓶：需要计算相对位置
+        // 这里比较复杂：动画棋子可能在当前视野之外
+        // 我们需要找到它在屏幕上的位置
+        
+        // 简化：直接计算其相对于中心的偏移
+        // 但如果棋子不在当前19x19视图内，我们可能看不到它
+        // 这里假设动画棋子一定在视图中心附近显示
+        
+        // 实际上，我们应该计算动画棋子的相对坐标
+        // 动画棋子的绝对坐标是 animStone.x, animStone.y
+        // 当前中心是 center.x, center.y
+        // 相对偏移 = animStone - center
+        let relX = animStone.x - center.x;
+        let relY = animStone.y - center.y;
+        
+        // 归一化相对偏移（保持在合理范围内显示）
+        // 克莱因瓶拓扑下，如果偏移太大，需要翻转
+        // 但为了动画效果，我们直接计算
+        
+        // 检查是否在屏幕范围内
+        const sx = 9 + relX;
+        const sy = 9 + relY;
+        
+        if (sx >= 0 && sx < BOARD_SIZE && sy >= 0 && sy < BOARD_SIZE) {
+            const margin = cellSize;
+            const gridSize = canvasSize - 2 * margin;
+            const step = gridSize / (BOARD_SIZE - 1);
+            const screenX = margin + sx * step;
+            const screenY = margin + sy * step;
+            drawStoneAt(screenX, screenY, animStone.color, step, ease, animStone.x, animStone.y);
+        }
+        
+        animProgress++;
+        if (animProgress > ANIM_FRAMES) {
+            animStone = null;
+            animProgress = 0;
+        }
+    }
+}
+
+function drawStoneAt(x, y, color, step, scale, ax, ay) {
+    const r = Math.max(step * 0.43, 3) * scale;
+    
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.3)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetX = 1;
+    ctx.shadowOffsetY = 1;
+    
+    if (color === BLACK) {
+        const g = ctx.createRadialGradient(x - r*0.25, y - r*0.25, 0, x, y, r);
+        g.addColorStop(0, '#505050');
+        g.addColorStop(0.5, '#202020');
+        g.addColorStop(1, '#101010');
+        ctx.fillStyle = g;
+    } else {
+        const g = ctx.createRadialGradient(x - r*0.25, y - r*0.25, 0, x, y, r);
+        g.addColorStop(0, '#fff');
+        g.addColorStop(0.45, '#f0f0f0');
+        g.addColorStop(1, '#ccc');
+        ctx.fillStyle = g;
+    }
+    
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    
+    // 最后落子标记
+    if (scale >= 1) {
+        const last = color === BLACK ? lastBlackMove : lastWhiteMove;
+        if (last && last.x === ax && last.y === ay) {
+            ctx.fillStyle = color === BLACK ? '#fff' : '#333';
+            ctx.beginPath();
+            ctx.arc(x, y, r * 0.18, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+}
+
+function render() {
+    drawBoard();
+    drawStones();
+    requestAnimationFrame(render);
+}
+
+// =====================================================
+// 点击处理（克莱因瓶映射）
+// =====================================================
+
+function handleClick(e) {
+    if (gameEnded) return;
+    
+    const rect = canvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+    
+    const absCoord = screenToAbsCoord(px, py);
+    if (absCoord) {
+        executeMove(absCoord.x, absCoord.y);
+    }
+}
+
+function handleTouch(e) {
+    e.preventDefault();
+    if (gameEnded) return;
+    
+    const t = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    const px = (t.clientX - rect.left) * (canvas.width / rect.width);
+    const py = (t.clientY - rect.top) * (canvas.height / rect.height);
+    
+    const absCoord = screenToAbsCoord(px, py);
+    if (absCoord) {
+        executeMove(absCoord.x, absCoord.y);
+    }
+}
+
+/**
+ * 屏幕像素 -> 绝对坐标
+ */
+function screenToAbsCoord(px, py) {
+    const margin = cellSize;
+    const gridSize = canvasSize - 2 * margin;
+    const step = gridSize / (BOARD_SIZE - 1);
+    
+    // 找最近的交叉点
+    const sx = Math.round((px - margin) / step);
+    const sy = Math.round((py - margin) / step);
+    
+    if (sx < 0 || sx >= BOARD_SIZE || sy < 0 || sy >= BOARD_SIZE) return null;
+    
+    // 相对偏移
+    const dx = sx - 9;
+    const dy = sy - 9;
+    
+    // 中心
+    const center = getViewCenter();
+    
+    // 绝对坐标
+    let ax = center.x + dx;
+    let ay = center.y + dy;
+    
+    // 归一化
+    const norm = kleinNormalize(ax, ay);
+    
+    return norm;
+}
+
+// =====================================================
+// 游戏逻辑
+// =====================================================
+
+function initBoard() {
+    board = [];
+    for (let i = 0; i < BOARD_SIZE; i++) board.push(new Array(BOARD_SIZE).fill(EMPTY));
+}
+
+function formatAbs(x, y) {
+    const letters = 'ABCDEFGHJKLMNOPQRST';
+    return letters[x] + (BOARD_SIZE - y);
+}
+
+function formatRel(x, y, player) {
+    const prev = player === BLACK ? lastBlackMove : lastWhiteMove;
+    if (!prev) return formatAbs(x, y);
+    const dx = x - prev.x, dy = y - prev.y;
+    return '(' + (dx >= 0 ? '+' : '') + dx + ',' + (dy >= 0 ? '+' : '') + dy + ')';
+}
+
+function getCoordText(x, y, player) {
+    return coordMode === 'absolute' ? formatAbs(x, y) : formatRel(x, y, player);
+}
+
+function executeMove(x, y) {
+    if (gameEnded) return false;
+    if (board[y][x] !== EMPTY) return false;
+    
+    if (isSuicide(board, x, y, currentPlayer)) {
+        showModal('非法落子', '禁止自杀');
+        return false;
+    }
+    
+    const test = cloneBoard(board);
+    test[y][x] = currentPlayer;
+    processCaptures(test, x, y, currentPlayer);
+    const hash = boardHash(test);
+    
+    if (boardHashSet.has(hash)) {
+        showModal('非法落子', '全局同形禁止');
+        return false;
+    }
+    
+    board[y][x] = currentPlayer;
+    const captured = processCaptures(board, x, y, currentPlayer);
+    boardHashSet.add(boardHash(board));
+    
+    moveHistory.push({ x, y, player: currentPlayer, captured, isPass: false });
+    
+    if (currentPlayer === BLACK) lastBlackMove = { x, y };
+    else lastWhiteMove = { x, y };
+    
+    animStone = { x, y, color: currentPlayer };
+    animProgress = 0;
+    
+    addRecord(x, y, currentPlayer, captured, false);
+    passCount = 0;
+    currentPlayer = currentPlayer === BLACK ? WHITE : BLACK;
+    updateStatus();
+    return true;
+}
+
+function executePass() {
+    if (gameEnded) return;
+    
+    moveHistory.push({ player: currentPlayer, isPass: true });
+    addRecord(0, 0, currentPlayer, 0, true);
+    passCount++;
+    
+    if (passCount >= 2) endGame();
+    else {
+        currentPlayer = currentPlayer === BLACK ? WHITE : BLACK;
+        updateStatus();
+    }
+}
+
+function executeUndo() {
+    if (moveHistory.length === 0 || gameEnded) return;
+    
+    initBoard();
+    boardHashSet.clear();
+    passCount = 0;
+    lastBlackMove = null;
+    lastWhiteMove = null;
+    
+    const saved = moveHistory.slice();
+    moveHistory = [];
+    
+    for (const m of saved.slice(0, -1)) {
+        if (!m.isPass) {
+            board[m.y][m.x] = m.player;
+            processCaptures(board, m.x, m.y, m.player);
+            boardHashSet.add(boardHash(board));
+            if (m.player === BLACK) lastBlackMove = { x: m.x, y: m.y };
+            else lastWhiteMove = { x: m.x, y: m.y };
+        } else {
+            passCount++;
+        }
+        moveHistory.push(m);
+    }
+    
+    currentPlayer = moveHistory.length > 0 
+        ? (moveHistory[moveHistory.length - 1].player === BLACK ? WHITE : BLACK)
+        : BLACK;
+    
+    updateStatus();
+    rebuildRecords();
+}
+
+function resetGame() {
+    initBoard();
+    currentPlayer = BLACK;
+    moveHistory = [];
+    boardHashSet.clear();
+    passCount = 0;
+    lastBlackMove = null;
+    lastWhiteMove = null;
+    gameEnded = false;
+    animStone = null;
+    animProgress = 0;
+    updateStatus();
+    rebuildRecords();
+}
+
+function endGame() {
+    gameEnded = true;
+    const score = computeScore(board);
+    
+    let result;
+    if (score.black > score.white) result = '黑方胜 ' + (score.black - score.white) + ' 目';
+    else if (score.white > score.black) result = '白方胜 ' + (score.white - score.black) + ' 目';
+    else result = '平局';
+    
+    showModal('对局结束', '黑方: ' + score.black + ' 目\n白方: ' + score.white + ' 目\n\n' + result);
+    statusText.textContent = '对局结束';
+}
+
+// =====================================================
+// UI
+// =====================================================
+
+function updateStatus() {
+    statusText.textContent = gameEnded ? '对局结束' : (currentPlayer === BLACK ? '黑棋落子' : '白棋落子');
+}
+
+function addRecord(x, y, player, captured, isPass) {
+    const item = document.createElement('div');
+    item.className = 'record-item';
+    item.innerHTML = '<span class="record-num">' + moveHistory.length + '.</span>' +
+        '<div class="stone-dot ' + (player === BLACK ? 'stone-black' : 'stone-white') + '"></div>' +
+        '<span class="record-text">' + (isPass ? 'Pass' : getCoordText(x, y, player)) + '</span>' +
+        (captured > 0 ? '<span class="record-capture">提' + captured + '</span>' : '');
+    recordList.appendChild(item);
+    recordList.scrollTop = recordList.scrollHeight;
+}
+
+function rebuildRecords() {
+    recordList.innerHTML = '';
+    for (let i = 0; i < moveHistory.length; i++) {
+        const m = moveHistory[i];
+        const item = document.createElement('div');
+        item.className = 'record-item';
+        item.innerHTML = '<span class="record-num">' + (i + 1) + '.</span>' +
+            '<div class="stone-dot ' + (m.player === BLACK ? 'stone-black' : 'stone-white') + '"></div>' +
+            '<span class="record-text">' + (m.isPass ? 'Pass' : getCoordText(m.x, m.y, m.player)) + '</span>' +
+            (m.captured > 0 ? '<span class="record-capture">提' + m.captured + '</span>' : '');
+        recordList.appendChild(item);
+    }
+}
+
+function showModal(title, body) {
+    modalTitle.textContent = title;
+    modalBody.textContent = body;
+    modalOverlay.classList.add('active');
+}
+
+function hideModal() { modalOverlay.classList.remove('active'); }
+
+function handleModeChange(e) {
+    coordMode = e.target.value;
+    rebuildRecords();
+}
+
+// =====================================================
+// 尺寸计算
+// =====================================================
+
+function resizeCanvas() {
+    const container = document.getElementById('boardContainer');
+    let w = container ? container.clientWidth : 0;
+    let h = container ? container.clientHeight : 0;
+    
+    if (w <= 10 || h <= 10) {
+        w = Math.min(window.innerWidth * 0.55, 450);
+        h = Math.min(window.innerHeight * 0.60, 450);
+    }
+    
+    canvasSize = Math.max(Math.min(w, h), 220);
+    cellSize = Math.max(canvasSize / 21, 10);
+    
+    if (canvas) {
+        canvas.width = canvasSize;
+        canvas.height = canvasSize;
+        canvas.style.width = canvasSize + 'px';
+        canvas.style.height = canvasSize + 'px';
+    }
+}
+
+// =====================================================
+// 初始化
+// =====================================================
+
+function init() {
+    canvas = document.getElementById('gameCanvas');
+    ctx = canvas.getContext('2d');
+    statusText = document.getElementById('statusText');
+    recordList = document.getElementById('recordList');
+    modalOverlay = document.getElementById('modalOverlay');
+    modalTitle = document.getElementById('modalTitle');
+    modalBody = document.getElementById('modalBody');
+    modalBtn = document.getElementById('modalBtn');
+    modeSelect = document.getElementById('modeSelect');
+    
+    initBoard();
+    resizeCanvas();
+    
+    canvas.addEventListener('click', handleClick);
+    canvas.addEventListener('touchstart', handleTouch, { passive: false });
+    
+    document.getElementById('btnUndo').addEventListener('click', executeUndo);
+    document.getElementById('btnPass').addEventListener('click', executePass);
+    
+    document.getElementById('btnReset').addEventListener('click', function() {
+        if (moveHistory.length > 0) {
+            showModal('确认重置', '确定要重置吗？');
+            modalBtn.onclick = function() { resetGame(); hideModal(); };
+        }
+    });
+    
+    modalBtn.addEventListener('click', hideModal);
+    modeSelect.addEventListener('change', handleModeChange);
+    window.addEventListener('resize', resizeCanvas);
+    
+    requestAnimationFrame(render);
+}
+
+document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', init) : init();
+</script>
+</body>
+</html>
+
